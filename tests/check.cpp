@@ -234,6 +234,13 @@ void updatePolicy(){
 void policy(){
     gesturePolicy();updatePolicy();
     {
+        RECT primary{0,0,1920,1080};
+        check(Rail::outerEdges(primary,-2560,4480)==Right,"left monitor blocks left slide-out");
+        check(Rail::outerEdges(primary,0,3200)==Left,"right monitor blocks right slide-out");
+        check(Rail::outerEdges(primary,-1280,4480)==0,"middle monitor never slides out");
+        check(Rail::outerEdges(primary,0,1920)==Both,"single screen keeps both animations");
+    }
+    {
         WindowCheck c;c.kind=L"wxWindowNR";c.style=0x17cf0000;c.ex=0x100;
         auto match=[&](bool visibleOwner=false,bool same=true,bool title=true,bool front=false){
             return classify(c,visibleOwner,same,title,front,true);

@@ -405,8 +405,7 @@ struct Card {
         // Cards appear directly at their slot. The former slide-in entrance
         // replayed whenever a switch rebuilt a card (and for all cards after a
         // cover/reveal), which read as a reload animation; drop it entirely.
-        bool newAnchor=false;
-        bool dirty=newAnchor||windows!=ids||ratios!=aspects||ws!=extW||hs!=extH||screen.dpi!=frame.dpi||glass!=opts.glass||
+        bool dirty=side!=newSide||windows!=ids||ratios!=aspects||ws!=extW||hs!=extH||screen.dpi!=frame.dpi||glass!=opts.glass||
                    screen.thumb()!=frame.thumb()||screen.lane()!=frame.lane()||
                    screen.pitch(sides)!=frame.pitch(opts.sides)||icons!=badges||depth!=opts.depth||outerNear!=opts.outerNear;
         side=newSide;sides=opts.sides;depth=opts.depth;
@@ -420,17 +419,9 @@ struct Card {
         // A card rebuilt because the edge covered it and it is now revealed
         // just appears at its slot instead of replaying the slide-in entrance.
         bool snap=!shown;
-        bool relocate=newAnchor||(!snap&&(baseY!=y||baseX!=x));
+        bool relocate=!snap&&(baseY!=y||baseX!=x);
         baseX=x;baseY=y;
         if(snap){left=baseX;top=y;}
-        if(newAnchor){
-            KillTimer(overlay,1);hover=false;open=0;top=y;
-            int travel=(side==Left?-1:1)*screen.thumb()*2/3;
-            if((side==Left&&screen.full.left>GetSystemMetrics(SM_XVIRTUALSCREEN))||
-               (side==Right&&screen.full.right<GetSystemMetrics(SM_XVIRTUALSCREEN)+GetSystemMetrics(SM_CXVIRTUALSCREEN)))
-                travel=0;
-            left=baseX+(motion?travel:0);
-        }
         if(dirty){hideTip();render();}
         if(relocate||(!animated&&!snap))glide();
         shown=true;
@@ -442,7 +433,8 @@ struct Card {
     }
     // Retiring card: slide out toward its screen edge before being destroyed.
     bool closing=false;
-    int closeStart=0,closeX=0;
+    ULONGLONG closeStart=0;
+    int closeX=0;
     void beginClose(){
         if(closing)return;
         closing=true;closeStart=GetTickCount64();closeX=left;
@@ -519,9 +511,10 @@ struct Rail {
             if((*it)->stepClose())++it;else it=closing.erase(it);
         }
     }
-    void retire(std::unique_ptr<Card> c,bool motion){
-        if(!c)return;
-        if(motion){c->beginClose();closing.push_back(std::move(c));}
+    // Sliding beyond an internal edge would move every thumbnail onto another display.
+    static Sides outerEdges(const RECT& full,int desktopLeft,int desktopWidth){
+        return (full.left==desktopLeft?Left:0u) |
+               (full.right==desktopLeft+desktopWidth?Right:0u);
     }
     void rewind(){offset[0]=offset[1]=0;}
     void hide(){
@@ -565,9 +558,13 @@ struct Rail {
         // the edge. A card removed by switching (group became active) just
         // disappears — clicking a card must not play the retire animation.
         Sides hiddenNow=hidden&~revealed;
+        Sides slide=motion&&hiddenNow ? hiddenNow&outerEdges(s.full,
+            GetSystemMetrics(SM_XVIRTUALSCREEN),GetSystemMetrics(SM_CXVIRTUALSCREEN)) : 0;
         for(auto& old:cards)if(old){
-            bool covered=old->side&&(hiddenNow&old->side);
-            if(covered)retire(std::move(old),motion);
+            if(slide&old->side){
+                old->beginClose();
+                closing.push_back(std::move(old));
+            }
         }
         cards=std::move(now);
         if(cards.empty())device.reset();
